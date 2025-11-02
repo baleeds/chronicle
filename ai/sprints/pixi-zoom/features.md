@@ -1,0 +1,4 @@
+- Draw a green circle on the pixi canvas.
+- Add the ability for the pixi canvas to zoom in and out.
+- Add buttons to the right of the canvas that control the zoom level.
+- When zooming, the circle should get bigger according to the zoom, but the text that's already being rendered should always stay the same size.
