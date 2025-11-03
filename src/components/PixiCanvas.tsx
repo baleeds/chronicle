@@ -1,5 +1,5 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react'
-import { Application, Text, Graphics } from 'pixi.js'
+import { Application, Graphics } from 'pixi.js'
 import { Viewport } from 'pixi-viewport'
 
 interface PixiCanvasProps {
@@ -16,7 +16,6 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
   const canvasRef = useRef<HTMLDivElement>(null)
   const appRef = useRef<Application | null>(null)
   const viewportRef = useRef<Viewport | null>(null)
-  const textRef = useRef<Text | null>(null)
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => {
@@ -32,10 +31,9 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
       }
     },
     resetZoom: () => {
-      if (viewportRef.current && textRef.current) {
+      if (viewportRef.current) {
         viewportRef.current.setZoom(1, true)
-        viewportRef.current.moveCenter(1000, 1000)
-        textRef.current.scale.set(1)
+        viewportRef.current.moveCenter(2500, 250)
       }
     },
   }))
@@ -78,58 +76,114 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
       }
       app.canvas.addEventListener('wheel', preventZoomHandler, { passive: false })
 
-      // Create viewport with 2000x2000 world size and 500x500 screen size
+      // Create viewport with 5000px world width and viewport height
+      // Canvas can only pan horizontally
       const viewport = new Viewport({
         screenWidth: 500,
         screenHeight: 500,
-        worldWidth: 2000,
-        worldHeight: 2000,
+        worldWidth: 5000,
+        worldHeight: 500,
         events: app.renderer.events,
       })
 
       app.stage.addChild(viewport)
       viewportRef.current = viewport
 
-      // Enable drag, pinch, and wheel for panning and zooming
-      // Set clampWheel to false to allow tracking outside canvas bounds
-      // Increase pinch sensitivity with percent parameter (default is 1)
+      // Enable drag (horizontal only), pinch, and wheel for panning and zooming
+      // Set direction to 'x' to only allow horizontal panning
       viewport
-          .drag({ clampWheel: true })
-          .pinch({ percent: 2 })
-          .wheel({ percent: 2 })
+        .drag({ direction: 'x', clampWheel: false })
+        .pinch({ percent: 2 })
+        .wheel({ percent: 2 })
 
-      // Center the viewport on the middle of the world
-      viewport.moveCenter(1000, 1000)
-
-      // Draw green circle at center of world (1000, 1000)
-      const circle = new Graphics()
-      circle.circle(1000, 1000, 50)
-      circle.fill(0x00ff00)
-      viewport.addChild(circle)
-
-      // Create text at center of world
-      const text = new Text({
-        text: 'Welcome to the canvas',
-        style: {
-          fontSize: 24,
-          fill: 0x000000,
-        },
+      // Clamp to keep viewport within world boundaries
+      viewport.clamp({
+        left: 0,
+        right: 5000,
+        top: 0,
+        bottom: 500,
+        direction: 'x'
       })
 
-      text.x = 1000
-      text.y = 1000
-      text.anchor.set(0.5)
-      textRef.current = text
+      // Clamp zoom to prevent zooming out beyond world boundaries
+      viewport.clampZoom({
+        minScale: 0.1,
+        maxScale: 1000,
+      })
 
-      viewport.addChild(text)
+      // Center the viewport on the middle of the world
+      viewport.moveCenter(2500, 250)
 
-      // Handle zoom changes to keep text size constant
+      // Create timeline layer (6px tall, black line, centered vertically)
+      const timelineContainer = new Graphics()
+      viewport.addChild(timelineContainer)
+
+      const drawTimeline = () => {
+        timelineContainer.clear()
+
+        const scale = viewport.scale.x
+
+        // Get the viewport center in world coordinates to always center timeline
+        const bounds = viewport.getVisibleBounds()
+        const centerY = bounds.y + bounds.height / 2
+
+        // Draw main timeline spanning the full 5000px world (edge to edge)
+        // Height adjusted inversely with zoom to always appear 6px
+        const timelineHeight = 2 / scale
+        timelineContainer.rect(0, centerY - timelineHeight / 2, 5000, timelineHeight)
+        timelineContainer.fill(0x000000)
+
+        // Calculate hash interval based on zoom level
+        // Goal: hashes should be at least 20px apart in viewport
+        const pixelsPerYear = 1 // 5000px / 5000 years
+        const scaledPixelsPerYear = pixelsPerYear * scale
+
+        const distanceBetweenHashesToScaleIn = 100;
+        let hashInterval = 1 // Default to every year
+        if (scaledPixelsPerYear < distanceBetweenHashesToScaleIn / 1000) {
+          hashInterval = 1000
+        } else if (scaledPixelsPerYear < distanceBetweenHashesToScaleIn/ 100) {
+          hashInterval = 100
+        } else if (scaledPixelsPerYear < distanceBetweenHashesToScaleIn / 10) {
+          hashInterval = 10
+        } else {
+          hashInterval = 1
+        }
+
+        const hashWidth = 2 / scale
+
+        for (let year = 0; year <= 5000; year += hashInterval) {
+          const x = year // 1px = 1 year
+
+          const yearHeight = year % 1000 === 0
+              ? 20
+              : year % 100 === 0
+                  ? 16
+                  : year % 10 === 0
+                      ? 12 : 10;
+          const viewportHeight = yearHeight / scale;
+
+          timelineContainer.rect(
+            x - hashWidth / 2,
+            centerY - viewportHeight / 2,
+            hashWidth,
+            viewportHeight
+          )
+          timelineContainer.fill(0x000000)
+        }
+      }
+
+      drawTimeline()
+
+      // Redraw timeline when zooming or moving to keep it centered
       viewport.on('zoomed', () => {
         const scale = viewport.scale.x
-        if (textRef.current) {
-          textRef.current.scale.set(1 / scale)
-        }
+        drawTimeline()
         onZoomChange?.(scale)
+      })
+
+      viewport.on('moved', () => {
+        drawTimeline()
       })
     }
 
