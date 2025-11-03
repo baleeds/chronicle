@@ -1,5 +1,6 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react'
-import { Application, Text, Graphics, Container } from 'pixi.js'
+import { Application, Text, Graphics } from 'pixi.js'
+import { Viewport } from 'pixi-viewport'
 
 interface PixiCanvasProps {
   onZoomChange?: (scale: number) => void
@@ -14,37 +15,27 @@ export interface PixiCanvasRef {
 const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange }, ref) => {
   const canvasRef = useRef<HTMLDivElement>(null)
   const appRef = useRef<Application | null>(null)
-  const contentRef = useRef<Container | null>(null)
+  const viewportRef = useRef<Viewport | null>(null)
   const textRef = useRef<Text | null>(null)
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => {
-      if (contentRef.current) {
-        const newScale = Math.min(contentRef.current.scale.x + 0.25, 5)
-        contentRef.current.scale.set(newScale)
-        if (textRef.current) {
-          textRef.current.scale.set(1 / newScale)
-        }
-        onZoomChange?.(newScale)
+      if (viewportRef.current) {
+        const newScale = Math.min(viewportRef.current.scale.x + 0.25, 5)
+        viewportRef.current.setZoom(newScale, true)
       }
     },
     zoomOut: () => {
-      if (contentRef.current) {
-        const newScale = Math.max(contentRef.current.scale.x - 0.25, 0.25)
-        contentRef.current.scale.set(newScale)
-        if (textRef.current) {
-          textRef.current.scale.set(1 / newScale)
-        }
-        onZoomChange?.(newScale)
+      if (viewportRef.current) {
+        const newScale = Math.max(viewportRef.current.scale.x - 0.25, 0.25)
+        viewportRef.current.setZoom(newScale, true)
       }
     },
     resetZoom: () => {
-      if (contentRef.current) {
-        contentRef.current.scale.set(1)
-        if (textRef.current) {
-          textRef.current.scale.set(1)
-        }
-        onZoomChange?.(1)
+      if (viewportRef.current && textRef.current) {
+        viewportRef.current.setZoom(1, true)
+        viewportRef.current.moveCenter(1000, 1000)
+        textRef.current.scale.set(1)
       }
     },
   }))
@@ -54,6 +45,8 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
 
     // Check if canvas already has children (already initialized)
     if (canvasRef.current.children.length > 0) return
+
+    let preventZoomHandler: ((e: WheelEvent) => void) | null = null
 
     const initPixi = async () => {
       // Create Pixi application
@@ -74,20 +67,47 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
       canvasRef.current.appendChild(app.canvas)
       appRef.current = app
 
-      // Create content container
-      const content = new Container()
-      content.x = 250
-      content.y = 250
-      app.stage.addChild(content)
-      contentRef.current = content
+      // Prevent default touch behaviors on canvas to allow pinch gestures
+      app.canvas.style.touchAction = 'none'
 
-      // Draw green circle
+      // Prevent browser zoom on wheel/trackpad gestures
+      preventZoomHandler = (e: WheelEvent) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault()
+        }
+      }
+      app.canvas.addEventListener('wheel', preventZoomHandler, { passive: false })
+
+      // Create viewport with 2000x2000 world size and 500x500 screen size
+      const viewport = new Viewport({
+        screenWidth: 500,
+        screenHeight: 500,
+        worldWidth: 2000,
+        worldHeight: 2000,
+        events: app.renderer.events,
+      })
+
+      app.stage.addChild(viewport)
+      viewportRef.current = viewport
+
+      // Enable drag, pinch, and wheel for panning and zooming
+      // Set clampWheel to false to allow tracking outside canvas bounds
+      // Increase pinch sensitivity with percent parameter (default is 1)
+      viewport
+          .drag({ clampWheel: true })
+          .pinch({ percent: 2 })
+          .wheel({ percent: 2 })
+
+      // Center the viewport on the middle of the world
+      viewport.moveCenter(1000, 1000)
+
+      // Draw green circle at center of world (1000, 1000)
       const circle = new Graphics()
-      circle.circle(0, 0, 50)
+      circle.circle(1000, 1000, 50)
       circle.fill(0x00ff00)
-      content.addChild(circle)
+      viewport.addChild(circle)
 
-      // Create centered text
+      // Create text at center of world
       const text = new Text({
         text: 'Welcome to the canvas',
         style: {
@@ -96,12 +116,21 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
         },
       })
 
-      text.x = 0
-      text.y = 0
+      text.x = 1000
+      text.y = 1000
       text.anchor.set(0.5)
       textRef.current = text
 
-      content.addChild(text)
+      viewport.addChild(text)
+
+      // Handle zoom changes to keep text size constant
+      viewport.on('zoomed', () => {
+        const scale = viewport.scale.x
+        if (textRef.current) {
+          textRef.current.scale.set(1 / scale)
+        }
+        onZoomChange?.(scale)
+      })
     }
 
     initPixi()
@@ -109,6 +138,9 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
     // Cleanup
     return () => {
       if (appRef.current) {
+        if (preventZoomHandler) {
+          appRef.current.canvas.removeEventListener('wheel', preventZoomHandler)
+        }
         appRef.current.destroy(true, { children: true })
         appRef.current = null
       }

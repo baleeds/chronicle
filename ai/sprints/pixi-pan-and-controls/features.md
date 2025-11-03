@@ -1,0 +1,7 @@
+- Refactor the zoom to use the `pixi-viewport` package.
+- Add panning ability to the viewport.
+- The total size of the canvas should be `2000` in height and width, with a viewport of `500` in height and width.
+- Maintain the ability to zoom in and out.
+- Maintain the green circle that resizes with zoom level. It is fixed the center of the canvas and moves around the viewport with panning and zooming.
+- Maintain the text that is fixed in size, but is fixed to a point on the canvas and moves around the viewport with panning.
+- Add the ability to zoom with pinch gestures.
