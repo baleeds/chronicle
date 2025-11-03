@@ -122,6 +122,7 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
         timelineContainer.clear()
 
         const scale = viewport.scale.x
+        console.log('Scale X', scale);
 
         // Get the viewport center in world coordinates to always center timeline
         const bounds = viewport.getVisibleBounds()
@@ -138,7 +139,7 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
         const pixelsPerYear = 1 // 5000px / 5000 years
         const scaledPixelsPerYear = pixelsPerYear * scale
 
-        const distanceBetweenHashesToScaleIn = 100;
+        const distanceBetweenHashesToScaleIn = 20;
         let hashInterval = 1 // Default to every year
         if (scaledPixelsPerYear < distanceBetweenHashesToScaleIn / 1000) {
           hashInterval = 1000
@@ -152,16 +153,41 @@ const PixiCanvas = forwardRef<PixiCanvasRef, PixiCanvasProps>(({ onZoomChange },
 
         const hashWidth = 2 / scale
 
+        // Calculate fade-in factors for different hash levels
+        const threshold1000 = distanceBetweenHashesToScaleIn / 1000
+        const threshold100 = distanceBetweenHashesToScaleIn / 100
+        const threshold10 = distanceBetweenHashesToScaleIn / 10
+        const threshold1 = distanceBetweenHashesToScaleIn / 1
+
         for (let year = 0; year <= 5000; year += hashInterval) {
           const x = year // 1px = 1 year
 
-          const yearHeight = year % 1000 === 0
-              ? 20
-              : year % 100 === 0
-                  ? 16
-                  : year % 10 === 0
-                      ? 12 : 10;
-          const viewportHeight = yearHeight / scale;
+          let baseHeight = 10
+          let fadeInFactor = 1
+
+          // Determine base height and fade-in factor based on year divisibility
+          if (year % 1000 === 0) {
+            baseHeight = 20
+            fadeInFactor = 1 // Always show 1000-year marks at full height
+          } else if (year % 100 === 0) {
+            baseHeight = 16
+            // Fade in 100-year marks as we zoom from 1000 to 100 interval
+            const range = threshold100 - threshold1000
+            fadeInFactor = Math.min(1, Math.max(0, (scaledPixelsPerYear - threshold1000) / range))
+          } else if (year % 10 === 0) {
+            baseHeight = 12
+            // Fade in 10-year marks as we zoom from 100 to 10 interval
+            const range = threshold10 - threshold100
+            fadeInFactor = Math.min(1, Math.max(0, (scaledPixelsPerYear - threshold100) / range))
+          } else {
+            baseHeight = 10
+            // Fade in 1-year marks as we zoom from 10 to 1 interval
+            const range = threshold1 - threshold10
+            fadeInFactor = Math.min(1, Math.max(0, (scaledPixelsPerYear - threshold10) / range))
+          }
+
+          const yearHeight = baseHeight * fadeInFactor
+          const viewportHeight = yearHeight / scale
 
           timelineContainer.rect(
             x - hashWidth / 2,
